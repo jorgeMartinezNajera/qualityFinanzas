@@ -3087,3 +3087,33 @@ body:has(.quality-login-viewport) {
 .cobros-monto { font-variant-numeric: tabular-nums; }
 .cobros-lista li.anulado .cobros-monto { color: var(--muted); text-decoration: line-through; }
 .operations-table tbody tr.report-total-row td { border-top: 2px solid var(--line); font-weight: 800; }
+
+/* ── Campo de categoría con sugerencias (modal de movimiento) ── */
+.categoria-campo { display: flex; flex-direction: column; gap: 6px; }
+.categoria-campo input:disabled { opacity: .6; }
+.categoria-sugerencias {
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-soft);
+  list-style: none;
+  margin: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.categoria-sugerencias li {
+  border-radius: 8px;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: .9rem;
+  font-weight: 500;
+  padding: 9px 12px;
+}
+.categoria-sugerencias li:hover,
+.categoria-sugerencias li.activa { background: var(--bg); }
+.categoria-sugerencias li.coincide { color: var(--violet); font-weight: 700; }
+.categoria-estado { font-size: .78rem; font-weight: 600; margin: 0; }
+.categoria-estado.existente { color: #087f6b; }
+.categoria-estado.nueva { color: var(--muted); }
+.dark .categoria-estado.existente { color: var(--teal); }

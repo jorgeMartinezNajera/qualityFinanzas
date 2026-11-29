@@ -4,6 +4,8 @@ import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { EVENTO_ACCION, TODAS, TODAS_CUENTAS, usePanel } from '@/components/panel/PanelProvider'
 import { EsqueletoTabla } from '@/components/panel/Esqueleto'
+import CampoCategoria from '@/components/finanzas/CampoCategoria'
+import { buscarCategoria, formatearNombreCategoria } from '@/lib/categorias'
 
 const MOV_COLUMNAS = [
   'id, numero, sucursal_id, tipo, monto, concepto, fecha, metodo_pago, origen, anulado, motivo_anulacion, creado_en, categoria_id',
@@ -13,7 +15,6 @@ const MOV_COLUMNAS = [
 ].join(', ')
 
 const SIN_DATOS = []
-const NUEVA_CATEGORIA = '__nueva__'
 const METODOS_PAGO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia' }
 const CATEGORIA_COLUMNAS = 'id, nombre, tipo, sucursal_id'
 
@@ -42,7 +43,7 @@ function hoyISO() {
 }
 
 function formInicialMovimiento(sucursalId) {
-  return { monto:'', tipo:'entrada', categoriaId:'', nuevaCategoria:'', concepto:'', fecha: hoyISO(), metodoPago:'efectivo', sucursalId }
+  return { monto:'', tipo:'entrada', categoria:'', concepto:'', fecha: hoyISO(), metodoPago:'efectivo', sucursalId }
 }
 
 const PALETTE = ['#6d5cff','#ff6b9d','#38bdf8','#22c1a4','#ffb454','#f97316','#8b5cf6','#ef4444']
@@ -1139,26 +1140,38 @@ export default function Finanzas() {
 
   function handleAddChange(e) {
     const { name, value } = e.target
-    setAddForm(prev => {
-      const next = { ...prev, [name]: value }
-      // La categoría depende de la sucursal y del tipo.
-      if (name === 'tipo' || name === 'sucursalId') next.categoriaId = ''
-      return next
-    })
+    setAddForm(prev => ({ ...prev, [name]: value }))
     setAddErrors(prev => ({ ...prev, [name]: '' }))
   }
 
-  /** Devuelve el id de la categoría elegida, creándola si es nueva. */
-  async function resolverCategoria(sucursalId, tipo, categoriaId, nuevaCategoria) {
-    if (categoriaId !== NUEVA_CATEGORIA) return { id: categoriaId }
-    const nombre = nuevaCategoria.trim()
+  /**
+   * Id de la categoría escrita. Si ya existe una equivalente en la cuenta y tipo
+   * ("salario" = "Salarios" = "SALARIOS") se usa esa; si no, se crea.
+   */
+  async function resolverCategoria(sucursalId, tipo, texto) {
+    const activa = buscarCategoria(categoriasPara(sucursalId, tipo), texto)
+    if (activa) return { id: activa.id }
+
+    // También se buscan las desactivadas: si existe una equivalente, se reactiva en lugar de duplicarla.
+    const { data: todas, error: errorLectura } = await supabase
+      .from('categorias').select('id, nombre, activa').eq('sucursal_id', sucursalId).eq('tipo', tipo)
+    if (errorLectura) return { error: errorLectura.message }
+    const inactiva = buscarCategoria(todas || [], texto)
+    if (inactiva) {
+      const { error } = await supabase.from('categorias').update({ activa: true }).eq('id', inactiva.id)
+      if (error) return { error: error.message }
+      await recargarCatalogo()
+      return { id: inactiva.id }
+    }
+
+    const nombre = formatearNombreCategoria(texto)
     const { data, error } = await supabase
       .from('categorias').insert({ sucursal_id: sucursalId, tipo, nombre }).select('id').single()
     if (!error) { await recargarCatalogo(); return { id: data.id } }
     if (error.code === '23505') {
-      // Ya existía con otra capitalización: se usa la existente.
+      // Otra persona la acaba de crear: se usa esa.
       const cats = await recargarCatalogo()
-      const existente = cats.find(c => c.sucursal_id === sucursalId && c.tipo === tipo && c.nombre.trim().toLowerCase() === nombre.toLowerCase())
+      const existente = buscarCategoria(cats.filter(c => c.sucursal_id === sucursalId && c.tipo === tipo), texto)
       if (existente) return { id: existente.id }
     }
     return { error: error.message }
@@ -1172,15 +1185,14 @@ export default function Finanzas() {
     const errs = {}
     if (!sucursalDestino) errs.sucursalId = 'Selecciona la cuenta.'
     if (!monto || monto <= 0 || Number.isNaN(monto)) errs.monto = 'Ingresa un monto mayor a cero.'
-    if (!addForm.categoriaId) errs.categoriaId = 'Selecciona una categoría.'
-    if (addForm.categoriaId === NUEVA_CATEGORIA && !addForm.nuevaCategoria.trim()) errs.nuevaCategoria = 'Escribe el nombre de la categoría.'
+    if (!formatearNombreCategoria(addForm.categoria)) errs.categoria = 'Escribe una categoría.'
     if (!addForm.concepto.trim()) errs.concepto = 'El concepto es obligatorio.'
     if (!addForm.fecha) errs.fecha = 'La fecha es obligatoria.'
     if (Object.keys(errs).length > 0) { setAddErrors(errs); return }
 
     if (!currentUser.id) { showToast('Inicia sesión de nuevo para guardar movimientos.'); return }
 
-    const categoria = await resolverCategoria(sucursalDestino, addForm.tipo, addForm.categoriaId, addForm.nuevaCategoria)
+    const categoria = await resolverCategoria(sucursalDestino, addForm.tipo, addForm.categoria)
     if (categoria.error) { showToast('Error: ' + categoria.error); return }
 
     const { error: insertError } = await supabase.from('movimientos').insert({
@@ -1808,20 +1820,17 @@ export default function Finanzas() {
             </fieldset>
             <div className="form-row">
               <label htmlFor="addCategoria">Categoría</label>
-              <select id="addCategoria" name="categoriaId" value={addForm.categoriaId} onChange={handleAddChange} disabled={esVistaGlobal && !addForm.sucursalId} className={addErrors.categoriaId ? 'invalid' : ''}>
-                <option value="">{esVistaGlobal && !addForm.sucursalId ? 'Primero elige la cuenta' : 'Selecciona…'}</option>
-                {categoriasPara(esVistaGlobal ? addForm.sucursalId : sucursalActiva, addForm.tipo).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-                <option value={NUEVA_CATEGORIA}>+ Nueva categoría…</option>
-              </select>
-              {addErrors.categoriaId && <p className="form-error">{addErrors.categoriaId}</p>}
+              <CampoCategoria
+                id="addCategoria"
+                categorias={categoriasPara(esVistaGlobal ? addForm.sucursalId : sucursalActiva, addForm.tipo)}
+                value={addForm.categoria}
+                onChange={valor => handleAddChange({ target: { name: 'categoria', value: valor } })}
+                disabled={esVistaGlobal && !addForm.sucursalId}
+                placeholder={esVistaGlobal && !addForm.sucursalId ? 'Primero elige la cuenta' : 'Ej. Salarios, Renta, Insumos'}
+                invalid={Boolean(addErrors.categoria)}
+              />
+              {addErrors.categoria && <p className="form-error">{addErrors.categoria}</p>}
             </div>
-            {addForm.categoriaId === NUEVA_CATEGORIA && (
-              <div className="form-row">
-                <label htmlFor="addNuevaCategoria">Nombre de la nueva categoría</label>
-                <input type="text" id="addNuevaCategoria" name="nuevaCategoria" value={addForm.nuevaCategoria} onChange={handleAddChange} className={addErrors.nuevaCategoria ? 'invalid' : ''} />
-                {addErrors.nuevaCategoria && <p className="form-error">{addErrors.nuevaCategoria}</p>}
-              </div>
-            )}
             <div className="form-row">
               <label htmlFor="addConcepto">Concepto</label>
               <input type="text" id="addConcepto" name="concepto" placeholder="Ej. Pago de luz de noviembre" required value={addForm.concepto} onChange={handleAddChange} className={addErrors.concepto ? 'invalid' : ''} />
