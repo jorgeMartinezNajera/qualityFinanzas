@@ -14,6 +14,9 @@ import { METODOS_PAGO, dinero, hoyISO } from '@/lib/pedidos'
 
 const MONTO_REGEX = /^\d+(\.\d{1,2})?$/
 const NOMBRE_CUENTA = 'Ingresos chofer'
+// Opción del selector para que un admin registre un cobro sin asignarlo a un chofer.
+const SIN_CHOFER = 'sin-chofer'
+const OPCION_SIN_CHOFER = { id: null, nombre: 'Sin chofer asignado' }
 
 const COLUMNAS_COBRO = [
   'id, numero, monto, metodo_pago, creado_en, anulado, motivo_anulacion, creado_por, capturado_por',
@@ -73,13 +76,15 @@ export default function CobrosPage() {
     return () => { activo = false }
   }, [esAdmin, guardarCache])
 
-  const choferElegido = esAdmin ? choferes.find(c => c.id === choferId) : yo
+  const choferElegido = !esAdmin ? yo
+    : choferId === SIN_CHOFER ? OPCION_SIN_CHOFER
+    : choferes.find(c => c.id === choferId)
 
   function revisar(event) {
     event.preventDefault()
     setMensaje('')
     if (esAdmin && !choferElegido) {
-      setError('Elige el chofer que hizo el cobro.')
+      setError('Elige el chofer que hizo el cobro, o "Sin chofer asignado".')
       return
     }
     const limpio = monto.trim().replace(',', '.')
@@ -98,13 +103,14 @@ export default function CobrosPage() {
     const { data, error: e } = await supabase.rpc('registrar_cobro_chofer', {
       p_monto: Number(monto),
       p_metodo_pago: metodo,
-      p_chofer: esAdmin ? choferId : null,
+      p_chofer: esAdmin ? choferElegido.id : null,
     })
     setEnviando(false)
     setConfirmando(false)
     if (e) { setError(e.message); return }
     const folio = data?.[0]?.folio
-    const aNombre = esAdmin ? ` a nombre de ${choferElegido.nombre}` : ''
+    const aNombre = !esAdmin ? ''
+      : choferElegido.id ? ` a nombre de ${choferElegido.nombre}` : ' sin chofer asignado'
     setMensaje(`Cobro de ${dinero(monto)} en ${METODOS_PAGO[metodo].toLowerCase()} registrado${aNombre}${folio ? ` (${folio})` : ''}.`)
     setMonto('')
     setMetodo('efectivo')
@@ -129,7 +135,8 @@ export default function CobrosPage() {
         {esAdmin && (
           <label>Chofer
             <select value={choferId} disabled={confirmando} onChange={e => { setChoferId(e.target.value); setError('') }}>
-              <option value="">{choferes.length ? 'Selecciona…' : 'No hay choferes activos'}</option>
+              <option value="">Selecciona…</option>
+              <option value={SIN_CHOFER}>{OPCION_SIN_CHOFER.nombre}</option>
               {choferes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
             </select>
           </label>
@@ -169,7 +176,9 @@ export default function CobrosPage() {
           <div className="cobro-confirmar" role="alertdialog" aria-label="Confirmar cobro">
             <p>
               ¿Registrar <strong>{dinero(monto)}</strong> en <strong>{METODOS_PAGO[metodo].toLowerCase()}</strong>
-              {esAdmin && <> a nombre de <strong>{choferElegido?.nombre}</strong></>}?
+              {esAdmin && (choferElegido?.id
+                ? <> a nombre de <strong>{choferElegido.nombre}</strong></>
+                : <> <strong>sin chofer asignado</strong></>)}?
             </p>
             <p className="extension-hint">Una vez registrado, solo un administrador puede anularlo.</p>
             <div className="cobro-confirmar-botones">
@@ -184,7 +193,7 @@ export default function CobrosPage() {
         )}
         <p className="extension-hint cobro-nota">
           {esAdmin
-            ? <>Se registra a nombre del chofer elegido en la cuenta {nombreCuenta}, con la fecha y hora actuales. Queda anotado que lo capturaste tú.</>
+            ? <>Se registra a nombre del chofer elegido (o sin chofer) en la cuenta {nombreCuenta}, con la fecha y hora actuales. Queda anotado que lo capturaste tú.</>
             : <>Se registra a nombre de {yo.nombre} en la cuenta {nombreCuenta}, con la fecha y hora actuales.</>}
         </p>
       </form>
@@ -209,7 +218,7 @@ export default function CobrosPage() {
                 <li key={c.id} className={c.anulado ? 'anulado' : ''}>
                   <span className="cobros-hora">{hora(c.creado_en)}</span>
                   <span className="cobros-metodo">
-                    {esAdmin ? <>{c.chofer?.nombre || 'Chofer'} · {METODOS_PAGO[c.metodo_pago]}</> : METODOS_PAGO[c.metodo_pago]}
+                    {esAdmin ? <>{c.chofer?.nombre || OPCION_SIN_CHOFER.nombre} · {METODOS_PAGO[c.metodo_pago]}</> : METODOS_PAGO[c.metodo_pago]}
                     {capturoOtro && <span className="row-meta">Capturó {c.capturo?.nombre || 'un administrador'}</span>}
                     {c.anulado && <span className="row-meta">Anulado: {c.motivo_anulacion}</span>}
                   </span>

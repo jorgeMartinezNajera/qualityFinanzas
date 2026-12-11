@@ -513,7 +513,7 @@ function CobrosDetalleCard({ cobros, mostrarSucursal }) {
                 <tr key={c.id}>
                   <td>{formatDateTime(c.creadoEn)}</td>
                   <td className="op-id">{c.folio}</td>
-                  <td>{c.autor || '—'}{c.capturadoPor && <span className="row-meta">Capturó {c.capturadoPor}</span>}</td>
+                  <td>{c.autor || 'Sin chofer asignado'}{c.capturadoPor && <span className="row-meta">Capturó {c.capturadoPor}</span>}</td>
                   {mostrarSucursal && <td>{c.sucursal}</td>}
                   <td><span className="cat-chip"><span className="cat-dot" style={{ '--c': COLOR_METODO[c.metodoPago] }}></span>{METODOS_PAGO[c.metodoPago] || c.metodoPago}</span></td>
                   <td className="col-amount amount in">+${formatMoney(c.amount)}</td>
@@ -962,7 +962,7 @@ export default function Finanzas() {
       <tr>
         <td>${formatDateTime(c.creadoEn)}</td>
         <td style="font-family:monospace;">${c.folio}</td>
-        <td>${c.autor || '—'}${c.capturadoPor ? ` (capturó ${c.capturadoPor})` : ''}</td>
+        <td>${c.autor || 'Sin chofer asignado'}${c.capturadoPor ? ` (capturó ${c.capturadoPor})` : ''}</td>
         <td>${c.sucursal}</td>
         <td>${METODOS_PAGO[c.metodoPago] || c.metodoPago}</td>
         <td style="text-align:right; font-weight:bold; color:#059669;">+$${formatMoney(c.amount)}</td>
@@ -1741,7 +1741,7 @@ export default function Finanzas() {
             if (m.retirado) return <p className="row-menu-note">Anulado: {m.motivoAnulacion}</p>
             if (m.origen === 'chofer') return (
               <>
-                <p className="row-menu-note">Cobro registrado por {m.autor || 'un chofer'}; solo se puede anular.</p>
+                <p className="row-menu-note">{m.autor ? `Cobro registrado por ${m.autor}` : 'Cobro sin chofer asignado'}; solo se puede anular.</p>
                 <button className="row-menu-item row-menu-danger" onClick={() => { setMenuTarget(null); requestDelete(m.id) }}>Anular</button>
               </>
             )
