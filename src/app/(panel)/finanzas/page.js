@@ -8,10 +8,11 @@ import CampoCategoria from '@/components/finanzas/CampoCategoria'
 import { buscarCategoria, formatearNombreCategoria } from '@/lib/categorias'
 
 const MOV_COLUMNAS = [
-  'id, numero, sucursal_id, tipo, monto, concepto, fecha, metodo_pago, origen, anulado, motivo_anulacion, creado_en, categoria_id',
+  'id, numero, sucursal_id, tipo, monto, concepto, fecha, metodo_pago, origen, anulado, motivo_anulacion, creado_en, categoria_id, creado_por, capturado_por',
   'categoria:categorias!movimientos_categoria_fk(nombre)',
   'sucursal:sucursales!movimientos_sucursal_id_fkey(nombre)',
   'autor:usuarios!movimientos_creado_por_fkey(nombre)',
+  'capturador:usuarios!movimientos_capturado_por_fkey(nombre)',
 ].join(', ')
 
 const SIN_DATOS = []
@@ -260,6 +261,8 @@ function mapRow(t) {
     sucursal: t.sucursal?.nombre || '',
     autor: t.autor?.nombre || '',
     creadoEn: t.creado_en,
+    // Quién lo capturó, si no fue quien aparece como autor (admin que registra un cobro de chofer).
+    capturadoPor: t.capturado_por && t.capturado_por !== t.creado_por ? (t.capturador?.nombre || 'Un administrador') : '',
   }
 }
 
@@ -510,7 +513,7 @@ function CobrosDetalleCard({ cobros, mostrarSucursal }) {
                 <tr key={c.id}>
                   <td>{formatDateTime(c.creadoEn)}</td>
                   <td className="op-id">{c.folio}</td>
-                  <td>{c.autor || '—'}</td>
+                  <td>{c.autor || '—'}{c.capturadoPor && <span className="row-meta">Capturó {c.capturadoPor}</span>}</td>
                   {mostrarSucursal && <td>{c.sucursal}</td>}
                   <td><span className="cat-chip"><span className="cat-dot" style={{ '--c': COLOR_METODO[c.metodoPago] }}></span>{METODOS_PAGO[c.metodoPago] || c.metodoPago}</span></td>
                   <td className="col-amount amount in">+${formatMoney(c.amount)}</td>
@@ -959,7 +962,7 @@ export default function Finanzas() {
       <tr>
         <td>${formatDateTime(c.creadoEn)}</td>
         <td style="font-family:monospace;">${c.folio}</td>
-        <td>${c.autor || '—'}</td>
+        <td>${c.autor || '—'}${c.capturadoPor ? ` (capturó ${c.capturadoPor})` : ''}</td>
         <td>${c.sucursal}</td>
         <td>${METODOS_PAGO[c.metodoPago] || c.metodoPago}</td>
         <td style="text-align:right; font-weight:bold; color:#059669;">+$${formatMoney(c.amount)}</td>

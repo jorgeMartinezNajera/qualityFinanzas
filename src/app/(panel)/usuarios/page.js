@@ -150,7 +150,7 @@ export default function UsuariosPage() {
               </label>
             )}
           </div>
-          {form.rol === 'chofer' && <p className="extension-hint">El chofer trabaja para ambas sucursales. Sus cobros entran a la cuenta {cuentaChoferes?.nombre || 'Abono de choferes'}.</p>}
+          {form.rol === 'chofer' && <p className="extension-hint">El chofer trabaja para ambas sucursales. Sus cobros entran a la cuenta {cuentaChoferes?.nombre || 'Ingresos chofer'}.</p>}
           <button className="btn btn-primary" type="submit" disabled={enviando}>
             {enviando ? 'Creando…' : 'Crear y generar código'}
           </button>

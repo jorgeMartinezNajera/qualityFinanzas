@@ -49,14 +49,13 @@ const SECCIONES = [
   { id: 'resumen', etiqueta: 'Resumen', href: '/finanzas', ruta: '/finanzas', vista: 'resumen', titulo: 'Finanzas', para: ADMINS, enIsla: true },
   { id: 'todos', etiqueta: 'Todos los registros', corto: 'Registros', href: '/finanzas?vista=todos', ruta: '/finanzas', vista: 'todos', titulo: 'Finanzas', para: ADMINS, enIsla: true },
   { id: 'reportes', etiqueta: 'Reportes', href: '/finanzas?vista=reportes', ruta: '/finanzas', vista: 'reportes', titulo: 'Finanzas', para: ADMINS, enIsla: true },
-  { id: 'cobros', etiqueta: 'Registrar cobro', corto: 'Cobros', href: '/cobros', ruta: '/cobros', titulo: 'Cobros', para: ['chofer'], enIsla: true },
+  { id: 'cobros', etiqueta: 'Registrar cobro', corto: 'Cobros', href: '/cobros', ruta: '/cobros', titulo: 'Cobros', para: ['chofer', ...ADMINS], enIsla: true },
   { id: 'personal', etiqueta: 'Personal', href: '/usuarios', ruta: '/usuarios', titulo: 'Personal', para: ADMINS, enIsla: false },
 ]
 
-/** Rutas a las que puede entrar cada rol: el chofer solo registra cobros; los admins, todo lo demás. */
+/** Rutas a las que puede entrar cada rol: el chofer solo registra cobros; los admins, todo (también cobros). */
 function rutaPermitida(usuario, pathname) {
-  const esCobros = pathname.startsWith('/cobros')
-  return esAdministrador(usuario) ? !esCobros : esCobros
+  return esAdministrador(usuario) || pathname.startsWith('/cobros')
 }
 
 /* ── Esqueleto del panel completo (mientras se lee la sesión) ── */
@@ -110,7 +109,7 @@ function Estructura({ children }) {
   const secciones = SECCIONES.filter(s => s.para.includes(usuario.rol))
   const activa = secciones.find(s => s.ruta === pathname && (!s.vista || s.vista === vista))
     || secciones.find(s => pathname.startsWith(s.ruta))
-  // Superadmin: todas las cuentas. Admin: su sucursal y Abono de choferes. Chofer: solo la de choferes.
+  // Superadmin: todas las cuentas. Admin: su sucursal e Ingresos chofer. Chofer: solo la de choferes.
   const esSuperadmin = usuario.rol === 'superadmin'
   const eligeSucursal = esAdministrador(usuario) && (esSuperadmin || cuentasVisibles.length > 1)
 
@@ -271,7 +270,7 @@ function Sesion({ children }) {
         router.replace('/')
         return
       }
-      // Cuentas: primero las sucursales (tipo 'sucursal') y al final Abono de choferes.
+      // Cuentas: primero las sucursales (tipo 'sucursal') y al final Ingresos chofer.
       const { data: sucursales } = await supabase.from('sucursales')
         .select('id, nombre, tipo').eq('activa', true)
         .order('tipo', { ascending: false }).order('nombre')

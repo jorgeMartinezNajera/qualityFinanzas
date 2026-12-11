@@ -4,12 +4,12 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 
 /** Valor de "sucursal activa" que significa ver ambas sucursales (Plaza + San Mateo). */
 export const TODAS = 'todas'
-/** Valor de "sucursal activa" que suma todas las cuentas (sucursales + Abono de choferes). Solo superadmin. */
+/** Valor de "sucursal activa" que suma todas las cuentas (sucursales + Ingresos chofer). Solo superadmin. */
 export const TODAS_CUENTAS = 'todas_cuentas'
 
 /**
  * Cuentas que puede elegir cada rol en el encabezado.
- * Superadmin: todas. Admin: su sucursal + Abono de choferes. Chofer: solo Abono de choferes.
+ * Superadmin: todas. Admin: su sucursal + Ingresos chofer. Chofer: solo Ingresos chofer.
  */
 function cuentasDe(usuario, sucursales) {
   if (usuario.rol === 'superadmin') return sucursales

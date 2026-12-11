@@ -1,15 +1,25 @@
 'use client'
 
-// Pantalla del chofer: solo captura el monto cobrado y cómo se pagó.
-// Cada cobro entra como ingreso en Finanzas de su sucursal (ver supabase/fase4_cobros_chofer.sql).
+// Registro de cobros de choferes: solo monto y cómo se pagó.
+// - El chofer registra a su nombre.
+// - Admin y superadmin eligen el chofer; el cobro queda a nombre del chofer y se guarda quién lo capturó.
+// Cada cobro entra como ingreso a la cuenta de choferes (supabase/fase6_cobros_por_admin.sql).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { esAdministrador } from '@/lib/permisos'
 import { usePanel } from '@/components/panel/PanelProvider'
 import { EsqueletoTabla } from '@/components/panel/Esqueleto'
 import { METODOS_PAGO, dinero, hoyISO } from '@/lib/pedidos'
 
 const MONTO_REGEX = /^\d+(\.\d{1,2})?$/
+const NOMBRE_CUENTA = 'Ingresos chofer'
+
+const COLUMNAS_COBRO = [
+  'id, numero, monto, metodo_pago, creado_en, anulado, motivo_anulacion, creado_por, capturado_por',
+  'chofer:usuarios!movimientos_creado_por_fkey(nombre)',
+  'capturo:usuarios!movimientos_capturado_por_fkey(nombre)',
+].join(', ')
 
 function hora(valor) {
   return new Date(valor).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
@@ -17,6 +27,11 @@ function hora(valor) {
 
 export default function CobrosPage() {
   const { usuario: yo, cuentaChoferes, leerCache, guardarCache } = usePanel()
+  const esAdmin = esAdministrador(yo)
+  const nombreCuenta = cuentaChoferes?.nombre || NOMBRE_CUENTA
+
+  const [choferes, setChoferes] = useState(() => leerCache('choferes-activos') || [])
+  const [choferId, setChoferId] = useState('')
   const [monto, setMonto] = useState('')
   const [metodo, setMetodo] = useState('efectivo')
   const [confirmando, setConfirmando] = useState(false)
@@ -26,27 +41,47 @@ export default function CobrosPage() {
   const [cobros, setCobros] = useState(() => leerCache('cobros') || null) // null = aún no llegan
   const montoRef = useRef(null)
 
+  // Chofer: solo sus cobros de hoy. Admin: los de todos los choferes de hoy.
   const cargarCobros = useCallback(async () => {
-    const { data, error: e } = await supabase
+    let query = supabase
       .from('movimientos')
-      .select('id, numero, monto, metodo_pago, creado_en, anulado, motivo_anulacion')
+      .select(COLUMNAS_COBRO)
       .eq('origen', 'chofer')
-      .eq('creado_por', yo.id)
       .eq('fecha', hoyISO())
       .order('creado_en', { ascending: false })
+    if (!esAdmin) query = query.eq('creado_por', yo.id)
+    const { data, error: e } = await query
     if (e) { setError(e.message); return }
     setCobros(data || [])
     guardarCache('cobros', data || [])
-  }, [yo.id, guardarCache])
+  }, [esAdmin, yo.id, guardarCache])
 
   useEffect(() => {
     const timer = setTimeout(cargarCobros, 0)
     return () => clearTimeout(timer)
   }, [cargarCobros])
 
+  useEffect(() => {
+    if (!esAdmin) return
+    let activo = true
+    supabase.from('usuarios').select('id, nombre').eq('rol', 'chofer').eq('activo', true).order('nombre')
+      .then(({ data }) => {
+        if (!activo || !data) return
+        setChoferes(data)
+        guardarCache('choferes-activos', data)
+      })
+    return () => { activo = false }
+  }, [esAdmin, guardarCache])
+
+  const choferElegido = esAdmin ? choferes.find(c => c.id === choferId) : yo
+
   function revisar(event) {
     event.preventDefault()
     setMensaje('')
+    if (esAdmin && !choferElegido) {
+      setError('Elige el chofer que hizo el cobro.')
+      return
+    }
     const limpio = monto.trim().replace(',', '.')
     if (!MONTO_REGEX.test(limpio) || !(Number(limpio) > 0)) {
       setError('Escribe un monto mayor a cero (máximo dos decimales).')
@@ -63,12 +98,14 @@ export default function CobrosPage() {
     const { data, error: e } = await supabase.rpc('registrar_cobro_chofer', {
       p_monto: Number(monto),
       p_metodo_pago: metodo,
+      p_chofer: esAdmin ? choferId : null,
     })
     setEnviando(false)
     setConfirmando(false)
     if (e) { setError(e.message); return }
     const folio = data?.[0]?.folio
-    setMensaje(`Cobro de ${dinero(monto)} en ${METODOS_PAGO[metodo].toLowerCase()} registrado${folio ? ` (${folio})` : ''}.`)
+    const aNombre = esAdmin ? ` a nombre de ${choferElegido.nombre}` : ''
+    setMensaje(`Cobro de ${dinero(monto)} en ${METODOS_PAGO[metodo].toLowerCase()} registrado${aNombre}${folio ? ` (${folio})` : ''}.`)
     setMonto('')
     setMetodo('efectivo')
     await cargarCobros()
@@ -87,7 +124,17 @@ export default function CobrosPage() {
       {mensaje && <p className="extension-alert success" role="status">{mensaje}</p>}
 
       <form className="extension-card cobro-form" onSubmit={revisar}>
-        <h2>Registrar cobro</h2>
+        <h2>{esAdmin ? 'Registrar cobro de un chofer' : 'Registrar cobro'}</h2>
+
+        {esAdmin && (
+          <label>Chofer
+            <select value={choferId} disabled={confirmando} onChange={e => { setChoferId(e.target.value); setError('') }}>
+              <option value="">{choferes.length ? 'Selecciona…' : 'No hay choferes activos'}</option>
+              {choferes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+          </label>
+        )}
+
         <label>Monto cobrado
           <span className="cobro-monto">
             <span aria-hidden="true">$</span>
@@ -120,7 +167,10 @@ export default function CobrosPage() {
 
         {confirmando ? (
           <div className="cobro-confirmar" role="alertdialog" aria-label="Confirmar cobro">
-            <p>¿Registrar <strong>{dinero(monto)}</strong> en <strong>{METODOS_PAGO[metodo].toLowerCase()}</strong>?</p>
+            <p>
+              ¿Registrar <strong>{dinero(monto)}</strong> en <strong>{METODOS_PAGO[metodo].toLowerCase()}</strong>
+              {esAdmin && <> a nombre de <strong>{choferElegido?.nombre}</strong></>}?
+            </p>
             <p className="extension-hint">Una vez registrado, solo un administrador puede anularlo.</p>
             <div className="cobro-confirmar-botones">
               <button type="button" className="btn btn-ghost" disabled={enviando} onClick={() => setConfirmando(false)}>Corregir</button>
@@ -132,12 +182,16 @@ export default function CobrosPage() {
         ) : (
           <button className="btn btn-primary cobro-enviar" type="submit">Registrar cobro</button>
         )}
-        <p className="extension-hint cobro-nota">Se registra a nombre de {yo.nombre} en la cuenta {cuentaChoferes?.nombre || 'Abono de choferes'}, con la fecha y hora actuales.</p>
+        <p className="extension-hint cobro-nota">
+          {esAdmin
+            ? <>Se registra a nombre del chofer elegido en la cuenta {nombreCuenta}, con la fecha y hora actuales. Queda anotado que lo capturaste tú.</>
+            : <>Se registra a nombre de {yo.nombre} en la cuenta {nombreCuenta}, con la fecha y hora actuales.</>}
+        </p>
       </form>
 
       <section className="extension-card">
         <div className="operations-header">
-          <h2>Mis cobros de hoy</h2>
+          <h2>{esAdmin ? 'Cobros de choferes de hoy' : 'Mis cobros de hoy'}</h2>
           <span className="count-badge">{cargando ? 'Cargando…' : dinero(totalHoy)}</span>
         </div>
         {porMetodo.length > 1 && (
@@ -146,19 +200,23 @@ export default function CobrosPage() {
         {cargando ? (
           <EsqueletoTabla filas={3} columnas={3} />
         ) : cobros.length === 0 ? (
-          <p className="extension-hint">Aún no registras cobros hoy.</p>
+          <p className="extension-hint">Aún no hay cobros registrados hoy.</p>
         ) : (
           <ul className="cobros-lista">
-            {cobros.map(c => (
-              <li key={c.id} className={c.anulado ? 'anulado' : ''}>
-                <span className="cobros-hora">{hora(c.creado_en)}</span>
-                <span className="cobros-metodo">
-                  {METODOS_PAGO[c.metodo_pago]}
-                  {c.anulado && <span className="row-meta">Anulado: {c.motivo_anulacion}</span>}
-                </span>
-                <strong className="cobros-monto">{dinero(c.monto)}</strong>
-              </li>
-            ))}
+            {cobros.map(c => {
+              const capturoOtro = c.capturado_por && c.capturado_por !== c.creado_por
+              return (
+                <li key={c.id} className={c.anulado ? 'anulado' : ''}>
+                  <span className="cobros-hora">{hora(c.creado_en)}</span>
+                  <span className="cobros-metodo">
+                    {esAdmin ? <>{c.chofer?.nombre || 'Chofer'} · {METODOS_PAGO[c.metodo_pago]}</> : METODOS_PAGO[c.metodo_pago]}
+                    {capturoOtro && <span className="row-meta">Capturó {c.capturo?.nombre || 'un administrador'}</span>}
+                    {c.anulado && <span className="row-meta">Anulado: {c.motivo_anulacion}</span>}
+                  </span>
+                  <strong className="cobros-monto">{dinero(c.monto)}</strong>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
